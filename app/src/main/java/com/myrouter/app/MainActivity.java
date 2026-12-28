@@ -3,6 +3,8 @@ package com.myrouter.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Color;
+import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.*;
@@ -46,17 +48,42 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient()); // router confirm/alert dialogs
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                setTitle(url);
+                Toast.makeText(MainActivity.this, "جار الفتح: " + url, Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) {
-                    Toast.makeText(MainActivity.this,
-                            "تعذر الوصول للراوتر. اتصل بشبكة الواي فاي الخاصة به",
-                            Toast.LENGTH_LONG).show();
+                    showMessage("تعذر الوصول للراوتر", r.getUrl() + "\n" + e.getDescription());
                 }
+            }
+
+            // Routers use self-signed certificates: ask, and only for the router's own address.
+            @Override
+            public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
+                if (!ip().equals(Uri.parse(error.getUrl()).getHost())) {
+                    handler.cancel();
+                    return;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("شهادة الراوتر غير موثقة")
+                        .setMessage("تابع فقط إذا كنت متصلا بشبكة الراوتر الخاصة بك.")
+                        .setPositiveButton("متابعة", (d, w) -> handler.proceed())
+                        .setNegativeButton("إلغاء", (d, w) -> handler.cancel())
+                        .setOnCancelListener(d -> handler.cancel())
+                        .show();
             }
         });
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         home();
+    }
+
+    private void showMessage(String title, String body) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(body)
+                .setPositiveButton("حسنا", null).show();
     }
 
     private void addButton(LinearLayout bar, String text, View.OnClickListener l) {
