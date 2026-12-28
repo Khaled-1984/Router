@@ -1,5 +1,5 @@
-# راوتري
+# Router-control-2
+Huawei router 
 
-تطبيق أندرويد يفتح صفحة إعدادات راوتر HG8145V5.
 
-لتنزيل APK: تبويب Actions ثم Build APK ثم MyRouter-apk.
+الأيقونات من Font Awesome Free (رخصة CC BY 4.0): https://fontawesome.com/license/free
