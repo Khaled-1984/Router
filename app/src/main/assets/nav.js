@@ -12,10 +12,14 @@
     if (j > i) i = j;
     var e = visible(ids[i]);
     if (e) {
+      if (i === ids.length - 1) {
+        var f = document.getElementById('menuIframe');
+        try { f.contentDocument.__stale = true; } catch (x) {}
+      }
       (document.getElementById('name_' + ids[i]) || e).click();
       i++;
       tries = 0;
-      if (i < ids.length) setTimeout(step, 700);
+      if (i < ids.length) setTimeout(step, i === ids.length - 1 ? 1500 : 700);
     } else if (++tries < 10) {
       setTimeout(step, 500);
     }

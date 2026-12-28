@@ -49,6 +49,9 @@ public class MainActivity extends AppCompatActivity {
     private LoginScreen login;
     private boolean signingIn;
     private boolean autoTried;
+    private WifiScreen wifi;
+    private String[] wifiShortcut;
+    private int wifiRequest;
 
     // مفتاح الصفحة، اسم الزر، ثم معرّفات عناصر القائمة في صفحة الراوتر
     private static final String[][] SHORTCUTS = {
@@ -136,6 +139,19 @@ public class MainActivity extends AppCompatActivity {
         root.addView(web);
         root.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        wifi = new WifiScreen(this, new WifiScreen.Listener() {
+            @Override
+            public void save(String ssid, String password) {
+                saveWifi(ssid, password);
+            }
+
+            @Override
+            public void retry() {
+                openWifi(wifiShortcut);
+            }
+        });
+        wifi.setVisibility(View.GONE);
+        root.addView(wifi);
         BottomNavigationView nav = new BottomNavigationView(this);
         // مفتاح الصفحة في SHORTCUTS لكل عنصر في الشريط السفلي
         final String[] keys = {"home", "wifi24", "wifi5", "block", "info"};
@@ -270,7 +286,65 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    private String wifiCall(String op, String arg) {
+        return readAsset("wifi.js").trim() + "(" + JSONObject.quote(op) + "," + arg + ")";
+    }
+
+    private void openWifi(String[] shortcut) {
+        wifiShortcut = shortcut;
+        final int request = ++wifiRequest;
+        dashboard.setVisibility(View.GONE);
+        wifi.loading(shortcut[1]);
+        String url = web.getUrl();
+        if (url == null || !url.contains("/index.asp")) {
+            wifi.fail("سجل الدخول أولا");
+            login.setVisibility(View.VISIBLE);
+            return;
+        }
+        JSONArray ids = new JSONArray();
+        for (int i = 2; i < shortcut.length; i++) ids.put(shortcut[i]);
+        // نعلّم الصفحة القديمة حتى لا نقرأ شبكة التردد الآخر
+        web.evaluateJavascript(wifiCall("mark", "null"), ignored ->
+                web.evaluateJavascript(readAsset("nav.js").trim() + "(" + ids + ")", result -> {
+                    if (!"true".equals(result)) wifi.fail("لم أجد قائمة الواي فاي في الراوتر");
+                    else web.postDelayed(() -> readWifi(request, 0), 3500);
+                }));
+    }
+
+    private void readWifi(int request, int attempt) {
+        if (request != wifiRequest) return;
+        web.evaluateJavascript(wifiCall("read", String.valueOf(request)), result -> {
+            if (request != wifiRequest) return;
+            try {
+                JSONObject page = new JSONObject(result);
+                wifi.show(page.getString("ssid"), page.getBoolean("password"));
+            } catch (JSONException e) {
+                if (attempt < 10) web.postDelayed(() -> readWifi(request, attempt + 1), 800);
+                else wifi.fail("تعذرت قراءة صفحة الواي فاي");
+            }
+        });
+    }
+
+    private void saveWifi(String ssid, String password) {
+        try {
+            JSONObject data = new JSONObject()
+                    .put("token", wifiRequest).put("ssid", ssid).put("password", password);
+            web.evaluateJavascript(wifiCall("save", data.toString()), result -> {
+                if ("true".equals(result)) wifi.sent();
+                else wifi.fail("لم يتم الحفظ. أعد المحاولة");
+            });
+        } catch (JSONException e) {
+            wifi.fail("لم يتم الحفظ");
+        }
+    }
+
     private void openPage(String[] shortcut) {
+        wifi.setVisibility(View.GONE);
+        wifiRequest++;
+        if (shortcut[0].startsWith("wifi")) {
+            openWifi(shortcut);
+            return;
+        }
         if (shortcut[0].equals("home")) {
             dashboard.setVisibility(View.VISIBLE);
             return;
@@ -324,6 +398,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onBackPressed() {
         if (dashboard.getVisibility() == View.VISIBLE) super.onBackPressed();
+        else if (wifi.getVisibility() == View.VISIBLE) {
+            wifi.setVisibility(View.GONE);
+            wifiRequest++;
+            dashboard.setVisibility(View.VISIBLE);
+        }
         else dashboard.setVisibility(View.VISIBLE);
     }
 }
