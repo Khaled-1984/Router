@@ -2,6 +2,8 @@ package com.home.router;
 
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -29,6 +31,8 @@ import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.navigation.NavigationBarView;
 
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -42,6 +46,9 @@ public class MainActivity extends AppCompatActivity {
     private WebView web;
     private WebView dashboard;
     private String[] pending;
+    private LoginScreen login;
+    private boolean signingIn;
+    private boolean autoTried;
 
     // مفتاح الصفحة، اسم الزر، ثم معرّفات عناصر القائمة في صفحة الراوتر
     private static final String[][] SHORTCUTS = {
@@ -89,6 +96,14 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
+                if (signingIn && url.contains("/index.asp")) {
+                    signingIn = false;
+                    login.succeeded();
+                } else if (!autoTried && login.hasSaved() && url.startsWith(HOME)) {
+                    // محاولة تلقائية واحدة فقط حتى لا يقفل الراوتر الدخول
+                    autoTried = true;
+                    v.postDelayed(() -> login.submit(), 800);
+                }
                 // بعد تسجيل الدخول نفتح الصفحة التي طلبها المستخدم
                 if (pending != null && url.contains("/index.asp")) {
                     final String[] wanted = pending;
@@ -155,9 +170,65 @@ public class MainActivity extends AppCompatActivity {
         FrameLayout frame = new FrameLayout(this);
         frame.addView(screen);
         frame.addView(dashboard);
+        login = new LoginScreen(this, new LoginScreen.Listener() {
+            @Override
+            public void login(String user, String password) {
+                signIn(user, password);
+            }
+
+            @Override
+            public void showRouterPage() {
+                signingIn = false;
+                autoTried = true;
+                login.setVisibility(View.GONE);
+                dashboard.setVisibility(View.GONE);
+            }
+        });
+        frame.addView(login);
         setContentView(frame);
         web.loadUrl(HOME);
         dashboard.post(refreshStats);
+    }
+
+    private void signIn(String user, String password) {
+        String url = web.getUrl();
+        if (url != null && url.contains("/index.asp")) {
+            login.succeeded();
+            return;
+        }
+        if (url == null || !HOST.equals(Uri.parse(url).getHost())) {
+            login.fail("لا يوجد اتصال بالراوتر. اتصل بشبكته ثم حاول مرة أخرى");
+            web.loadUrl(HOME);
+            return;
+        }
+        signingIn = true;
+        String js = readAsset("login.js").trim()
+                + "(" + JSONObject.quote(user) + "," + JSONObject.quote(password) + ")";
+        web.evaluateJavascript(js, result -> {
+            if (!"true".equals(result)) {
+                signingIn = false;
+                login.fail("لم أجد خانات الدخول. افتح صفحة الراوتر من الأسفل");
+            }
+        });
+        web.postDelayed(() -> {
+            if (signingIn) {
+                signingIn = false;
+                login.fail("لم يتم الدخول. راجع اسم المستخدم وكلمة السر");
+            }
+        }, 8000);
+    }
+
+    private void copyFields() {
+        web.evaluateJavascript(readAsset("fields.js"), result -> {
+            try {
+                String list = new JSONArray("[" + result + "]").getString(0);
+                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                        .setPrimaryClip(ClipData.newPlainText("router", list));
+                Toast.makeText(this, "تم النسخ. الصقها في المحادثة", Toast.LENGTH_LONG).show();
+            } catch (JSONException e) {
+                Toast.makeText(this, "افتح صفحة إعدادات أولا", Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     private final Runnable refreshStats = new Runnable() {
@@ -186,6 +257,7 @@ public class MainActivity extends AppCompatActivity {
         menu.add(0, 1, 0, "الرئيسية");
         menu.add(0, 2, 1, "تحديث");
         menu.add(0, 4, 2, "إعدادات الواي فاي");
+        menu.add(0, 5, 3, "نسخ أسماء خانات الصفحة");
         return true;
     }
 
@@ -193,6 +265,7 @@ public class MainActivity extends AppCompatActivity {
     public boolean onOptionsItemSelected(MenuItem item) {
         if (item.getItemId() == 1) dashboard.setVisibility(View.VISIBLE);
         else if (item.getItemId() == 2) web.reload();
+        else if (item.getItemId() == 5) copyFields();
         else open(new Intent(Settings.ACTION_WIFI_SETTINGS));
         return true;
     }
