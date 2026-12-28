@@ -173,6 +173,7 @@ public class MainActivity extends AppCompatActivity {
         dashboard.getSettings().setTextZoom(100);
         // للملف المحلي فقط: لعرض الأرقام المقروءة من الراوتر
         dashboard.getSettings().setJavaScriptEnabled(true);
+        dashboard.getSettings().setDomStorageEnabled(true);
         dashboard.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
